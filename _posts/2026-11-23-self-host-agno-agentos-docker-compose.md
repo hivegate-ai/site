@@ -1,6 +1,6 @@
 ---
 title: "Self-host Agno AgentOS or HiveGate with Docker Compose"
-description: "What self-hosting Agno agents takes with AgentOS or HiveGate: the Compose services, Postgres but no Redis, auth, and resuming a paused run by run_id."
+description: "Requirements for self-hosting Agno agents with AgentOS or HiveGate: Postgres, no Redis, the ports, the Compose services, auth, and approvals by run_id."
 date: 2026-11-23
 ---
 
@@ -9,6 +9,29 @@ You have an [Agno](https://github.com/agno-agi/agno) agent that works, and you w
 This post compares the two self-hosted options built on Agno: Agno's own **AgentOS**, from its `agentos-docker` template, and **[HiveGate](https://github.com/hivegate-ai/hivegate)**, the MIT-licensed FastAPI service we maintain. HiveGate serves Agno agents over a REST API. It is not a request-routing API gateway like Kong.
 
 The short answer first. Both need Postgres. Neither needs Redis. AgentOS runs as two containers: Postgres and the API. HiveGate runs as Postgres, the API and, if you want per-tenant knowledge, Qdrant.
+
+## Requirements: Postgres, Redis, ports
+
+What each stack needs on the host before `docker compose up`:
+
+| | AgentOS (`agentos-docker`) | HiveGate |
+|---|---|---|
+| Docker Compose | Any v2 for local runs. 2.24.4 or newer for the production override, which uses `!reset` and `!override` | Any v2 |
+| Postgres | `agnohq/pgvector:18`, started by the compose file | `agnohq/pgvector:16`, started by the compose file |
+| Redis | Not used | Not used |
+| Vector store | pgvector, in the same Postgres | Qdrant, optional (`QDRANT_URL` empty turns it off) |
+| Ports | 8000 (API), 5432 (Postgres) | 8000 (API), 5432 (Postgres), 6333 and 6334 (Qdrant) |
+| Model key | `OPENAI_API_KEY` | `GOOGLE_API_KEY` for the demo agents; yours can use another provider |
+| Other secrets | `JWT_VERIFICATION_KEY` and a strong `DB_PASS` in production | `ADMIN_SECRET`, and `SECRET_TOKEN_ENC_KEY` for stored user tokens |
+| In production | A public HTTPS URL routed to port 8000 (reverse proxy or tunnel), set as `AGENTOS_URL` | A reverse proxy with TLS in front of port 8000 |
+
+Both compose files bind every port to `127.0.0.1`, so nothing is reachable from outside the host until you put a proxy in front of the API. Keep Postgres on loopback: the containers reach it over the compose network. AgentOS needs no Python on the host. HiveGate needs Python 3.11+ on the host only to run the API outside Docker with `hivegate serve`, or for the one-line key generator below.
+
+## Is AgentOS available as a Docker image?
+
+Not as an image you pull. The `agentos-docker` template builds the API image from its own `Dockerfile` on `docker compose up --build`, and the only image it pulls is `agnohq/pgvector:18` for Postgres. That's by design: your agents live in the repo, so they're part of the image you build.
+
+HiveGate's API is published as an image, `ghcr.io/hivegate-ai/hivegate`, with tags such as `0.4.1` and `latest`. Your agents are records in Postgres rather than code, so the same image serves any set of agents.
 
 ## Which one you need
 
@@ -115,6 +138,8 @@ docker compose up -d --build
 curl http://localhost:8000/health
 ```
 
+To skip the build, replace `build: .` in the override with `image: ghcr.io/hivegate-ai/hivegate:0.4.1`.
+
 `/health` answers `{"status": "success"}` once the database is reachable. The image starts `uvicorn api.main:app` on `PORT`.
 
 `setup.sql` runs only when the Postgres volume is empty. After an upgrade, apply the new migrations with the CLI that ships in the image:
@@ -187,6 +212,8 @@ curl -X POST http://localhost:8000/v2/agents/customer-support/chat/commit \
 `confirmed: true` runs the call, with any `tool_args` you edited. `confirmed: false` declines it. The [agents API docs](/docs/api-agents/) have the full request and response.
 
 The limit to plan around: HiveGate keeps paused runs in process memory. After a restart, or on another replica, the commit returns `410 Gone`. Run one replica when you use approvals, or route each session to the same instance.
+
+Two changes on main, merged for the next release, bind a decision more tightly to its run. A commit is accepted only from the chat that started the run: the same API key, `user_id`, `session_id` and agent. Anything else gets a 403, and the run is left as it was ([#266](https://github.com/hivegate-ai/hivegate/pull/266)). An approved call then runs only against the provider it was planned for. If the user disconnected that account in the meantime, the commit gets a 409 and nothing runs ([#269](https://github.com/hivegate-ai/hivegate/pull/269)). Both are by @rajshadow.
 
 ### When the person declines everything
 
