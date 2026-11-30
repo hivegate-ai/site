@@ -168,6 +168,8 @@ For a server, use the prebuilt multi-arch image `ghcr.io/hivegate-ai/hivegate:la
 
 `GET /health` is the health check. The deploy page ends with a five-step smoke test: health, list agents, create an agent, one real LLM call, then cleanup.
 
+To run everything on your own server with Docker Compose, including what Postgres, Redis and the ports need, see [Self-host Agno AgentOS or HiveGate with Docker Compose](/blog/self-host-agno-agentos-docker-compose/).
+
 ## What to know before scaling out
 
 Conversation history is in Postgres, so any replica can serve the next turn. Two things live in process memory: the cached `Agent` objects, and runs that are paused waiting for a human to approve a tool call. A paused run has to be resumed on the process that paused it. If you use approvals, run one replica or route each session to the same instance. The [post on approvals](/blog/human-approval-agent-tool-calls/) covers that flow.
