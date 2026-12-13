@@ -29,7 +29,7 @@ Both compose files bind every port to `127.0.0.1`, so nothing is reachable from 
 
 ## Is AgentOS available as a Docker image?
 
-Not as an image you pull. The `agentos-docker` template builds the API image from its own `Dockerfile` on `docker compose up --build`, and the only image it pulls is `agnohq/pgvector:18` for Postgres. That's by design: your agents live in the repo, so they're part of the image you build.
+Not as an image the template uses. The `agentos-docker` template builds the API image from its own `Dockerfile` on `docker compose up --build`, and the only image it pulls is `agnohq/pgvector:18` for Postgres. That's by design: your agents live in the repo, so they're part of the image you build. (Docker Hub does have an `agnohq/agentos` repository, but it has no description, its last push was on 2026-08-24 for agno 3.0.0, and the template doesn't reference it.) The full AgentOS walkthrough, from the first `docker compose up` to production and scaling, is in [Run Agno AgentOS in Docker: image, Compose and what it needs](/blog/run-agno-agentos-docker/).
 
 HiveGate's API is published as an image, `ghcr.io/hivegate-ai/hivegate`, with tags such as `0.4.1` and `latest`. Your agents are records in Postgres rather than code, so the same image serves any set of agents.
 

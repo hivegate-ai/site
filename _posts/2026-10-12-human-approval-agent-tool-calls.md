@@ -114,7 +114,9 @@ The agent resumes, the email is sent through the user's own Gmail or Outlook acc
 {"tool_call_id": "call_8Jx2...", "confirmed": false, "confirmation_note": "Wrong recipient"}
 ```
 
-If every pending tool is denied, HiveGate doesn't resume the run at all. It returns `status: "cancelled"` with the content `"Tool execution cancelled by user."`, and no model call is made. If you approve some tools and deny others, the run resumes: Agno executes the approved ones, skips the denied ones, and tells the model they were rejected.
+Since v0.5.0, a denied call never stops the run. Agno executes the approved calls, skips the denied ones, and tells the model they were declined, with your `confirmation_note`. The commit returns the model's reply, even when every call was denied. That reply is a model call, so it is metered. (Before v0.5.0, denying every call returned `status: "cancelled"` and the model was never told.)
+
+A commit is also bound to the chat that started the run: the same API key, `user_id`, `session_id` and agent. A commit from any other chat gets a 403 and the run stays paused. An approved call runs against the account it was planned for. If the user disconnected that provider in the meantime, the commit gets a 409 and nothing runs.
 
 The fields HiveGate accepts in each `updated_tools` entry are `confirmed`, `tool_args` (or `args`) and `confirmation_note`. Anything else is ignored.
 
