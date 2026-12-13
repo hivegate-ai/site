@@ -4,9 +4,9 @@ description: "Is Agno AgentOS available in Docker? Yes: Agno's agentos-docker te
 date: 2026-12-07
 ---
 
-Yes, you can run Agno's AgentOS in Docker, and Agno maintains the way to do it: the [agentos-docker](https://github.com/agno-agi/agentos-docker) template. You don't pull a ready-made AgentOS image. You clone the template, and `docker compose up --build` builds the API image from its `Dockerfile`, with your agents inside it. The only image it pulls is `agnohq/pgvector:18` for Postgres. It needs Postgres. It doesn't need Redis until you run more than one API container.
+Yes, you can run Agno's AgentOS in Docker, and Agno maintains the way to do it: the [agentos-docker](https://github.com/agno-agi/agentos-docker) template, documented in Agno's docs as [AgentOS on self-hosted Docker](https://docs.agno.com/deploy/templates/docker/overview). You don't pull a ready-made AgentOS image. You clone the template, and `docker compose up --build` builds the API image from its `Dockerfile`, with your agents inside it. The only image it pulls is `agnohq/pgvector:18` for Postgres. It needs Postgres. It doesn't need Redis until you run more than one API container.
 
-This post covers what the template runs, what each part is for, the commands for a local and a production start, and the settings that trip people up. It's written from the template as of its 2026-10-31 commit, which pins `agno==3.1.12`.
+This post covers what the template runs, what each part is for, the commands for a local and a production start, and the settings that trip people up. It's written from the template as of its 2026-10-31 commit, which pins `agno==3.1.12`. The template has moved since: on 2026-12-11 it went to `agno==3.3.3` and added platform-management agents, a durable job queue in Postgres and setup skills for coding agents. The parts this post covers haven't changed: you build your own image, Postgres is required, and Redis comes in only with a second API instance.
 
 ## Deploy an Agno agent in 3 steps
 
