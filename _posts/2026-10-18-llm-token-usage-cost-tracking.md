@@ -1,6 +1,6 @@
 ---
-title: "LLM token usage and cost tracking per user and tenant"
-description: "Record the tokens and USD cost of every model call your agents make, query it by user, tenant or agent, and cut Claude input costs with prompt caching."
+title: "Track LLM token usage and cost per user and tenant"
+description: "How to track LLM token usage and cost per user: record every model call with its user and tenant, then query the spend by user, tenant or agent."
 date: 2026-10-18
 ---
 
@@ -8,7 +8,22 @@ An agent turn is rarely one model call. The model reads the tools and the system
 
 Your provider's dashboard shows one number per API key. It doesn't know which of your users, tenants or agents spent it. If you want to bill, cap or simply understand that spend, you need the cost of each call recorded next to who made it.
 
-This post shows how that works in [HiveGate](https://github.com/hivegate-ai/hivegate), an open-source FastAPI service for [Agno](https://github.com/agno-agi/agno) agents: what gets recorded, how to query it, how prices are applied, and how Claude prompt caching changes the numbers. Both features landed on `main` this month ([#109](https://github.com/hivegate-ai/hivegate/pull/109) and [#110](https://github.com/hivegate-ai/hivegate/pull/110)). They are not in a tagged release yet; the latest is v0.3.0.
+This post shows how that works in [HiveGate](https://github.com/hivegate-ai/hivegate), an open-source FastAPI service for [Agno](https://github.com/agno-agi/agno) agents: what gets recorded, how to query it, how prices are applied, and how Claude prompt caching changes the numbers. Both features shipped in v0.3.1 ([#109](https://github.com/hivegate-ai/hivegate/pull/109) and [#110](https://github.com/hivegate-ai/hivegate/pull/110)) and are in every release since; the latest is v0.5.1.
+
+*Updated December 2026: current release, a short answer, and a FAQ.*
+
+## The short answer
+
+To track LLM token usage and cost per user, record one row per model call with the user who caused it, and price it when you write it. The row needs the user id, the tenant id, the session, the model, the input, output and cached token counts, and the USD cost from a price table you control. Then the spend per user is a `GROUP BY user_id` over that table, and the cost per customer is the same query by tenant.
+
+In HiveGate that row is written for you on every run. Send `user_id` and a `tenant_profile` with each chat request, and read the totals back with one call:
+
+```sh
+curl -H "X-API-Key: $USAGE_KEY" \
+  "http://localhost:8000/usage/summary?window=30d&group_by=user"
+```
+
+The rest of this post covers what each row holds, how to get a key that can only read usage, and where the prices come from.
 
 ## First: you may already have this
 
@@ -147,7 +162,7 @@ You don't have to trust the arithmetic. The meter records `cache_read_tokens` an
 
 ## Upgrading an existing database
 
-On a fresh install, HiveGate creates the `token_usage` table with all the columns on startup. An existing database needs the new columns from `db/migrations/011_token_usage_cost.sql`. Every statement is `ADD COLUMN IF NOT EXISTS`, and existing rows keep working:
+On a fresh install, HiveGate creates the `token_usage` table with all the columns on startup. A database from before v0.3.1 needs the new columns from `db/migrations/011_token_usage_cost.sql`. Every statement is `ADD COLUMN IF NOT EXISTS`, and existing rows keep working. If you installed the package, `hivegate migrate` applies it, reading `.env` from the current directory. From a checkout:
 
 ```sh
 psql "$DATABASE_URL" -f db/migrations/011_token_usage_cost.sql
@@ -155,9 +170,26 @@ psql "$DATABASE_URL" -f db/migrations/011_token_usage_cost.sql
 
 For history from before the meter existed, `scripts/usage_from_runs.py` builds a read-only per-agent cost report from Agno's stored runs.
 
+## FAQ
+
+**How do I track LLM token usage per person, not per API key?**
+Put the person's id on every request and record it with each model call. A provider key is shared by all your users, so the provider can't split the bill for you. In HiveGate, the `user_id` on a chat request ends up on every `token_usage` row that run writes, and `/usage/summary?group_by=user` sums them.
+
+**How do I get the cost per customer when one customer has many users?**
+Group by tenant. HiveGate takes `tenant_id` from `tenant_profile`, or from `user_profile` when there's no tenant profile, so `group_by=tenant` gives the cost per customer and `/usage/calls?tenant=acme` lists that customer's most expensive calls.
+
+**Do failed runs count?**
+Yes. The provider bills a run that errors after the model was called, so the meter records it with its real tokens and `status: "error"`. `failed_calls` and `failed_cost_usd` in the summary show what retries and errors cost you.
+
+**What happens with a model that has no price?**
+Its calls are stored with `cost_usd` set to null and the model named in `unpriced_models`. Add the price with `PRICING_OVERRIDES` and new calls are priced from then on. Until then, read the totals as a lower bound.
+
+**Do I need HiveGate for this?**
+No. If your calls already go through LiteLLM, Langfuse or Helicone, tag them with your user and tenant ids and query there. HiveGate's meter is for agents that already run in HiveGate, where the cost lands in the same Postgres database as the sessions.
+
 ## Try it
 
-- Deploy HiveGate from the [deploy page](/deploy/), or run it locally from `main`. Create a `usage:read` key, send a few chat requests with a `user_id` and a `tenant_profile`, and call `/usage/summary?group_by=user`.
+- Install it with `uv tool install hivegate-ai` (or `pipx install hivegate-ai`), or deploy it from the [deploy page](/deploy/). Create a `usage:read` key, send a few chat requests with a `user_id` and a `tenant_profile`, and call `/usage/summary?group_by=user`.
 - The meter is in `api/services/usage.py`, the queries in `db/usage_queries.py` and the prices in `agents/pricing.py`, all in the [GitHub repo](https://github.com/hivegate-ai/hivegate#usage-and-cost). The [Agno deploy post](/blog/deploy-agno-agents-production-rest-api/) covers sessions, API keys and streaming.
 
 If this is useful, a star helps other people find the project: [⭐ github.com/hivegate-ai/hivegate](https://github.com/hivegate-ai/hivegate).
